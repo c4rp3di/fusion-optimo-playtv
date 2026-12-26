@@ -107,7 +107,8 @@ class ExoActivity : Activity() {
 
     private fun crearJugador() {
         val renderers = DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            // ON: primero el decodificador del equipo; el de FFmpeg (audio por software) solo si el equipo no puede con esa pista.
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
             .setEnableDecoderFallback(true)
 
         val http = DefaultHttpDataSource.Factory()
@@ -201,8 +202,8 @@ class ExoActivity : Activity() {
             jugador?.pause()
             AlertDialog.Builder(this)
                 .setTitle("Audio no compatible")
-                .setMessage("Este equipo no puede decodificar el audio de este vídeo (por ejemplo DTS o TrueHD) con Media3. " +
-                    "libVLC sí puede decodificarlo por software.")
+                .setMessage("Este equipo no puede decodificar el audio de este vídeo con Media3, ni siquiera por software (FFmpeg). " +
+                    "Puedes elegir otra pista de audio en los ajustes de los controles, o abrirlo con libVLC.")
                 .setPositiveButton("Abrir con libVLC") { _, _ -> abrirConVlc(null) }
                 .setNegativeButton("Seguir sin audio") { _, _ -> jugador?.play() }
                 .setCancelable(false)
@@ -334,6 +335,10 @@ class ExoActivity : Activity() {
         if (v != null && !v.sampleMimeType.isNullOrEmpty()) {
             sb.append("\n\nDecodificadores para ").append(v.sampleMimeType).append(":\n").append(decodificadoresDe(v.sampleMimeType!!))
         }
+        sb.append("\nAudio por software (FFmpeg): ").append(
+            try { if (androidx.media3.decoder.ffmpeg.FfmpegLibrary.isAvailable()) "disponible" else "no disponible" }
+            catch (e: Throwable) { "no disponible" }
+        )
         sb.append("\nSuperficie: ").append(if (aj.exoTextura) "TextureView" else "SurfaceView")
         AlertDialog.Builder(this)
             .setTitle(titulo)
