@@ -497,3 +497,8 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 - Subtítulos del archivo en el idioma preferido activados solos (ajuste «subtítulos automáticos»).
 - Opciones: mantener OK (o MENÚ/INFO) → cargar archivo de subtítulos (srt, vtt, ass, ttml), buscar en OpenSubtitles, libVLC, superficie, información. Al añadir un subtítulo se reabre el vídeo en el mismo punto.
 - Pendiente: desfase/estilo de subtítulos y la cola.
+
+### Subtítulos en Media3 como en libVLC (1.99.11)
+
+- Opciones › «Subtítulos…»: sin subtítulos / pistas del vídeo, cargar archivo, OpenSubtitles, sincronizar/desfase, quitar el cargado y estilo (`DialogoSubs.estilo`: tamaño, color, fondo, contorno, negrita, altura → `SubtitleView`).
+- Desfase (`DialogoSubs.desfase`, mismos botones ±): solo para subtítulos externos; se regenera el archivo con `Subs.preparar` (UTF-8) y se reabre el vídeo en el mismo punto, 1,2 s después de dejar de pulsar. Los incrustados y los ASS/SSA con estilos no admiten desfase en Media3.
