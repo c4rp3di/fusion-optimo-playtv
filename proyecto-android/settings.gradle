@@ -1,0 +1,26 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+        // Solo para el motor 7-Zip (JBinding) de Optimo Play: JitPack no se usa para nada más.
+        maven {
+            url 'https://jitpack.io'
+            content { includeGroup 'com.github.omicronapps' }
+        }
+    }
+}
+
+rootProject.name = 'OptimoTV'
+
+include ':app'
+include ':play'
+include ':tor'
