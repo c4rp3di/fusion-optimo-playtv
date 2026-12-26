@@ -478,3 +478,10 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 - `ExoActivity` vuelve sola a libVLC (extra `forzar_vlc`) si Media3 da error o no decodifica el vídeo; si es solo el audio (DTS…) pregunta.
 - Mando: MENÚ/INFO abren opciones (libVLC, SurfaceView/TextureView, información con el nombre del decodificador).
 - Pendiente en Media3: subtítulos externos/OpenSubtitles, cola, PiP, segundo plano.
+
+### Torrents con Media3 (1.99.6)
+
+- Ajustes → «Torrents y magnets también con Media3» (activado por defecto; requiere el motor Media3 y archivos mp4/m4v/mkv/webm/mov/3gp).
+- El servicio sigue gestionando el torrent (descarga + `ServidorFlujo` en 127.0.0.1). Cuando el archivo está listo, `PlaybackService.pedidoMedia3` lo recoge `PlayerActivity` (`delegarTorrentAExo`) y abre `ExoActivity` con extras `torrent` y `clave_pos`; `PlayerActivity` se cierra sin parar el servicio.
+- `ExoActivity` se une al servicio: al salir (no al girar ni al pasar a libVLC) llama a `detener()` / `soloDescarga()`.
+- Si Media3 falla: `PlayerActivity` con `continuar_torrent_vlc` → `PlaybackService.continuarTorrentConVlc()` (mismo flujo, sin reabrir el torrent).
