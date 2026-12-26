@@ -498,7 +498,9 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 - Opciones: mantener OK (o MENÚ/INFO) → cargar archivo de subtítulos (srt, vtt, ass, ttml), buscar en OpenSubtitles, libVLC, superficie, información. Al añadir un subtítulo se reabre el vídeo en el mismo punto.
 - Pendiente: desfase/estilo de subtítulos y la cola.
 
-### Subtítulos en Media3 como en libVLC (1.99.11)
+### Subtítulos en Media3 como en libVLC (1.99.12)
 
-- Opciones › «Subtítulos…»: sin subtítulos / pistas del vídeo, cargar archivo, OpenSubtitles, sincronizar/desfase, quitar el cargado y estilo (`DialogoSubs.estilo`: tamaño, color, fondo, contorno, negrita, altura → `SubtitleView`).
-- Desfase (`DialogoSubs.desfase`, mismos botones ±): solo para subtítulos externos; se regenera el archivo con `Subs.preparar` (UTF-8) y se reabre el vídeo en el mismo punto, 1,2 s después de dejar de pulsar. Los incrustados y los ASS/SSA con estilos no admiten desfase en Media3.
+- Los subtítulos externos (archivo u OpenSubtitles) NO entran en Media3: reabrir el vídeo para añadirlos bloqueaba torrents y enlaces. `ExoActivity` los lee con `Subs.leerCues` (SRT/VTT/ASS, texto plano) y los pinta en una capa propia (`SubtitleView`) que sigue `currentPosition - desfase` (tick de 100 ms).
+- Barra de sincronización portada de libVLC: ± 500/100/50, ◀ Línea / Línea ▶, ● AHORA, 0, ✕. Desfase en vivo (positivo = más tarde).
+- Estilo: `DialogoSubs.estilo` (mismos ajustes) aplicado a la capa propia y a los subtítulos incrustados.
+- Subtítulos incrustados: lista de pistas de Media3 (y botón CC); no admiten desfase. Elegir uno quita el externo y al revés. Los de imagen (PGS/VobSub) solo en libVLC.
