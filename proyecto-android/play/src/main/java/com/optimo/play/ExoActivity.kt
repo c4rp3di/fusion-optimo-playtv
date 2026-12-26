@@ -10,17 +10,21 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.OpenableColumns
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -32,6 +36,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import java.io.File
 
 /**
  * Reproductor Media3/ExoPlayer para archivos y enlaces directos de vídeo. Usa MediaCodec directamente (como Kodi),
@@ -64,6 +69,10 @@ class ExoActivity : Activity() {
     private var titulo = ""
     private var referer: String? = null
     private var ua: String? = null
+
+    private val PEDIR_SUBTITULO = 4242
+    private val subsExternos = ArrayList<MediaItem.SubtitleConfiguration>()
+    private var opcionesAbiertas = false
 
     private var preparado = false
     private var terminado = false
@@ -101,7 +110,7 @@ class ExoActivity : Activity() {
 
         if (!aj.exoPista) {
             aj.exoPista = true
-            Toast.makeText(this, "Botón MENÚ del mando: opciones (libVLC, superficie, información)", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Mantén pulsado OK (o botón MENÚ): opciones y subtítulos. CC en los controles = subtítulos", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -131,9 +140,12 @@ class ExoActivity : Activity() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
-        if (aj.subAuto && aj.subIdioma.isNotBlank()) {
+        if (aj.subAuto) {
+            // Subtítulos del archivo en el idioma preferido (o el del sistema) activados desde el principio.
+            val idioma = aj.subIdioma.trim().ifBlank { java.util.Locale.getDefault().language }
             p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-                .setPreferredTextLanguage(aj.subIdioma.trim())
+                .setPreferredTextLanguage(idioma)
+                .setSelectUndeterminedTextLanguage(true)
                 .build()
         }
 
@@ -168,11 +180,9 @@ class ExoActivity : Activity() {
 
         vista.player = p
         jugador = p
+        vista.showController() // se ven los controles al empezar (CC = subtítulos, engranaje = audio y velocidad)
 
-        val item = MediaItem.Builder()
-            .setUri(Uri.parse(uri))
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(titulo).build())
-            .build()
+        val item = construirItem()
         aj.registrar(clavePos, titulo)
         val pos = aj.posicion(clavePos)
         if (pos > 15_000) p.setMediaItem(item, pos) else p.setMediaItem(item)
@@ -292,26 +302,159 @@ class ExoActivity : Activity() {
 
     // ---------------------------------------------------------------- opciones (botón MENÚ)
 
+    private fun construirItem(): MediaItem {
+        val b = MediaItem.Builder()
+            .setUri(Uri.parse(uri))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(titulo).build())
+        if (subsExternos.isNotEmpty()) b.setSubtitleConfigurations(subsExternos)
+        return b.build()
+    }
+
     private fun opciones() {
-        val etiquetas = arrayOf(
-            "Abrir con libVLC",
-            if (aj.exoTextura) "Superficie: TextureView (cambiar a SurfaceView)" else "Superficie: SurfaceView (cambiar a TextureView)",
-            "Información del vídeo"
+        if (opcionesAbiertas) return
+        val etiquetas = ArrayList<String>()
+        val acciones = ArrayList<() -> Unit>()
+        etiquetas.add("Cargar archivo de subtítulos…"); acciones.add { elegirArchivoSubs() }
+        etiquetas.add("Buscar subtítulos en OpenSubtitles…"); acciones.add { buscarSubsOnline() }
+        etiquetas.add("Abrir con libVLC"); acciones.add { abrirConVlc(null) }
+        etiquetas.add(
+            if (aj.exoTextura) "Superficie: TextureView (cambiar a SurfaceView)" else "Superficie: SurfaceView (cambiar a TextureView)"
         )
+        acciones.add {
+            guardarPos()
+            aj.exoTextura = !aj.exoTextura
+            recreate()
+        }
+        etiquetas.add("Información del vídeo"); acciones.add { informacion() }
+        opcionesAbiertas = true
         AlertDialog.Builder(this)
             .setTitle("Media3")
-            .setItems(etiquetas) { _, cual ->
-                when (cual) {
-                    0 -> abrirConVlc(null)
-                    1 -> {
-                        guardarPos()
-                        aj.exoTextura = !aj.exoTextura
-                        recreate()
-                    }
-                    else -> informacion()
-                }
-            }
+            .setItems(etiquetas.toTypedArray()) { _, cual -> acciones[cual]() }
+            .setOnDismissListener { opcionesAbiertas = false }
             .show()
+    }
+
+    // ---------------------------------------------------------------- subtítulos externos
+
+    private fun elegirArchivoSubs() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        i.type = "*/*"
+        Gestor.lanzar(this, i, PEDIR_SUBTITULO)
+    }
+
+    override fun onActivityResult(codigo: Int, resultado: Int, datos: Intent?) {
+        super.onActivityResult(codigo, resultado, datos)
+        if (codigo != PEDIR_SUBTITULO || resultado != RESULT_OK) return
+        val u = datos?.data ?: return
+        Thread {
+            try {
+                var nombre = "subs"
+                contentResolver.query(u, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) nombre = c.getString(0) ?: nombre
+                }
+                val dir = File(cacheDir, "subs")
+                dir.mkdirs()
+                val f = File(dir, nombre.replace(Regex("[^A-Za-z0-9._ -]"), "_"))
+                contentResolver.openInputStream(u)?.use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                runOnUiThread { anadirSubtitulo(f) }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "No se pudo cargar: " + e.message, Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    /** Añade un archivo de subtítulos y reabre el vídeo en el mismo punto con esa pista ya activada. */
+    private fun anadirSubtitulo(f: File) {
+        val p = jugador ?: return
+        val mime = when (f.name.substringAfterLast('.', "").lowercase()) {
+            "vtt" -> MimeTypes.TEXT_VTT
+            "ass", "ssa" -> MimeTypes.TEXT_SSA
+            "ttml", "xml", "dfxp" -> MimeTypes.APPLICATION_TTML
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+        subsExternos.add(
+            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(f))
+                .setMimeType(mime)
+                .setLanguage(aj.subIdioma.trim().ifBlank { null })
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build()
+        )
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .build()
+        val pos = p.currentPosition
+        p.setMediaItem(construirItem(), pos)
+        p.prepare()
+        p.play()
+        Toast.makeText(this, "Subtítulos cargados", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun buscarSubsOnline() {
+        if (aj.osApiKey.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setMessage("Falta la API key de OpenSubtitles. Configúrala en Ajustes.")
+                .setPositiveButton("Ajustes") { _, _ -> startActivity(Intent(this, AjustesActivity::class.java)) }
+                .setNegativeButton("Cancelar", null)
+                .show()
+            return
+        }
+        val campo = EditText(this)
+        campo.setText(Utiles.consultaSubs(titulo))
+        campo.setSingleLine(true)
+        val idioma = EditText(this)
+        idioma.hint = "Idioma (es, en…)"
+        idioma.setText(aj.subIdioma)
+        idioma.setSingleLine(true)
+        val col = LinearLayout(this)
+        col.orientation = LinearLayout.VERTICAL
+        val m = (20 * resources.displayMetrics.density).toInt()
+        col.setPadding(m, m / 2, m, 0)
+        col.addView(campo)
+        col.addView(idioma)
+        AlertDialog.Builder(this)
+            .setTitle("Buscar en OpenSubtitles")
+            .setView(col)
+            .setPositiveButton("Buscar") { _, _ ->
+                val lang = idioma.text.toString().trim().lowercase()
+                if (lang.isNotEmpty()) aj.subIdioma = lang
+                ejecutarBusquedaSubs(campo.text.toString().trim(), lang)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun ejecutarBusquedaSubs(consulta: String, lang: String) {
+        Toast.makeText(this, "Buscando subtítulos…", Toast.LENGTH_SHORT).show()
+        Thread {
+            try {
+                val res = OpenSubtitles.buscar(aj, consulta, lang, null).take(15)
+                runOnUiThread {
+                    if (res.isEmpty()) {
+                        Toast.makeText(this, "Sin resultados", Toast.LENGTH_LONG).show()
+                        return@runOnUiThread
+                    }
+                    val nombres = res.map { (if (it.porHash) "★ " else "") + it.idioma + " · " + it.nombre }.toTypedArray()
+                    AlertDialog.Builder(this)
+                        .setTitle("Subtítulos")
+                        .setItems(nombres) { _, cual -> descargarSubs(res[cual]) }
+                        .show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "OpenSubtitles: " + e.message, Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
+
+    private fun descargarSubs(r: OpenSubtitles.Resultado) {
+        Thread {
+            try {
+                val f = OpenSubtitles.descargar(aj, r, File(cacheDir, "subs"))
+                runOnUiThread { anadirSubtitulo(f) }
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "No se pudo descargar: " + e.message, Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun informacion() {
@@ -354,6 +497,13 @@ class ExoActivity : Activity() {
             (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO)
         ) {
             if (event.repeatCount == 0) opciones()
+            return true
+        }
+        // Mando sin botón MENÚ: mantener pulsado OK abre las opciones.
+        if ((event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) &&
+            event.action == KeyEvent.ACTION_DOWN && event.repeatCount > 0
+        ) {
+            if (event.repeatCount == 1) opciones()
             return true
         }
         if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
