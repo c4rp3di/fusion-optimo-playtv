@@ -1,3 +1,15 @@
+// R8/D8 mas nuevo para AGP 8.5: tor-android 0.4.9 se compilo con Java 24 / Kotlin 2.2 y el convertidor (dexing) que trae AGP 8.5
+// es de 2024 y no lo entiende («Error while dexing»). Solo cambia el convertidor; Optimo y Play no se tocan.
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools:r8:8.11.18'
+    }
+}
+
 // Versiones alineadas con la combinacion que el pipeline de Fusion/Actions ya compilo con exito.
 plugins {
     id 'com.android.application' version '8.5.0' apply false
