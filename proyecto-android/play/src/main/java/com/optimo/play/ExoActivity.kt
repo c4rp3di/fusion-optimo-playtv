@@ -1,0 +1,314 @@
+package com.optimo.play
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.PlayerView
+
+/**
+ * Reproductor Media3/ExoPlayer para archivos y enlaces directos de vídeo. Usa MediaCodec directamente (como Kodi),
+ * sin la cadena de vídeo de libVLC. Mando: OK/flechas muestran los controles y buscan; MENÚ (o INFO) abre las opciones
+ * (volver a libVLC, cambiar SurfaceView/TextureView, ver qué decodificador usa). Si Media3 falla o el equipo no
+ * puede decodificar el vídeo o el audio (p. ej. DTS), se ofrece o se hace el cambio a libVLC.
+ */
+@OptIn(UnstableApi::class)
+class ExoActivity : Activity() {
+
+    private lateinit var aj: Ajustes
+    private lateinit var vista: PlayerView
+    private var jugador: ExoPlayer? = null
+
+    private var uri = ""
+    private var titulo = ""
+    private var referer: String? = null
+    private var ua: String? = null
+
+    private var preparado = false
+    private var terminado = false
+    private var saliendoAVlc = false
+    private var avisoTracksMostrado = false
+    private var estabaReproduciendo = false
+    private var decodificadorVideo = ""
+
+    override fun onCreate(b: Bundle?) {
+        super.onCreate(b)
+        aj = Ajustes(this)
+        val u = intent?.data?.toString()
+        if (u.isNullOrEmpty()) {
+            finish()
+            return
+        }
+        uri = u
+        titulo = intent.getStringExtra("title")?.takeIf { it.isNotBlank() } ?: Utiles.nombreDe(this, u)
+        referer = intent.getStringExtra("referer")
+        ua = intent.getStringExtra("user_agent")
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val raiz = FrameLayout(this)
+        raiz.setBackgroundColor(0xFF000000.toInt())
+        vista = layoutInflater.inflate(if (aj.exoTextura) R.layout.play_exo_textura else R.layout.play_exo_surface, raiz, false) as PlayerView
+        raiz.addView(vista)
+        setContentView(raiz)
+        inmersivo()
+
+        crearJugador()
+        vista.requestFocus()
+
+        if (!aj.exoPista) {
+            aj.exoPista = true
+            Toast.makeText(this, "Botón MENÚ del mando: opciones (libVLC, superficie, información)", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun crearJugador() {
+        val renderers = DefaultRenderersFactory(this)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+            .setEnableDecoderFallback(true)
+
+        val http = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15_000)
+            .setReadTimeoutMs(20_000)
+        ua?.takeIf { it.isNotBlank() }?.let { http.setUserAgent(it) }
+        referer?.takeIf { it.isNotBlank() }?.let { http.setDefaultRequestProperties(mapOf("Referer" to it)) }
+
+        val p = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(this, http)))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+
+        if (aj.subAuto && aj.subIdioma.isNotBlank()) {
+            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                .setPreferredTextLanguage(aj.subIdioma.trim())
+                .build()
+        }
+
+        p.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) preparado = true
+                if (state == Player.STATE_ENDED) {
+                    terminado = true
+                    aj.guardarPosicion(uri, 0L)
+                    finish()
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                abrirConVlc("Media3 no pudo reproducirlo (" + error.errorCodeName + "): se abre con libVLC")
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                comprobarPistas(tracks)
+            }
+        })
+        p.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                decodificadorVideo = decoderName
+            }
+        })
+
+        vista.player = p
+        jugador = p
+
+        val item = MediaItem.Builder()
+            .setUri(Uri.parse(uri))
+            .setMediaMetadata(MediaMetadata.Builder().setTitle(titulo).build())
+            .build()
+        aj.registrar(uri, titulo)
+        val pos = aj.posicion(uri)
+        if (pos > 15_000) p.setMediaItem(item, pos) else p.setMediaItem(item)
+        p.prepare()
+        p.playWhenReady = true
+    }
+
+    /** Si hay vídeo o audio que este equipo no decodifica con Media3, se vuelve a libVLC (vídeo) o se pregunta (audio). */
+    private fun comprobarPistas(t: Tracks) {
+        if (avisoTracksMostrado || saliendoAVlc) return
+        if (t.containsType(C.TRACK_TYPE_VIDEO) && !t.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
+            avisoTracksMostrado = true
+            abrirConVlc("Este equipo no decodifica el vídeo con Media3: se abre con libVLC")
+            return
+        }
+        if (t.containsType(C.TRACK_TYPE_AUDIO) && !t.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
+            avisoTracksMostrado = true
+            jugador?.pause()
+            AlertDialog.Builder(this)
+                .setTitle("Audio no compatible")
+                .setMessage("Este equipo no puede decodificar el audio de este vídeo (por ejemplo DTS o TrueHD) con Media3. " +
+                    "libVLC sí puede decodificarlo por software.")
+                .setPositiveButton("Abrir con libVLC") { _, _ -> abrirConVlc(null) }
+                .setNegativeButton("Seguir sin audio") { _, _ -> jugador?.play() }
+                .setCancelable(false)
+                .show()
+        }
+    }
+
+    /** Guarda dónde va y abre la misma fuente en PlayerActivity forzando libVLC. */
+    private fun abrirConVlc(motivo: String?) {
+        if (saliendoAVlc) return
+        saliendoAVlc = true
+        guardarPos()
+        if (motivo != null) Toast.makeText(this, motivo, Toast.LENGTH_LONG).show()
+        val i = Intent(this, PlayerActivity::class.java)
+        i.action = Intent.ACTION_VIEW
+        i.data = Uri.parse(uri)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        i.putExtra(MotorMedia3.EXTRA_FORZAR_VLC, true)
+        i.putExtra("title", titulo)
+        referer?.let { i.putExtra("referer", it) }
+        ua?.let { i.putExtra("user_agent", it) }
+        startActivity(i)
+        finish()
+    }
+
+    private fun guardarPos() {
+        val p = jugador ?: return
+        // Si nunca llegó a reproducir no se toca la posición que ya hubiera guardada.
+        if (!preparado || terminado) return
+        val t = p.currentPosition
+        val d = p.duration
+        if (t > 15_000 && (d <= 0 || t < d - 30_000)) aj.guardarPosicion(uri, t) else aj.guardarPosicion(uri, 0L)
+    }
+
+    // ---------------------------------------------------------------- opciones (botón MENÚ)
+
+    private fun opciones() {
+        val etiquetas = arrayOf(
+            "Abrir con libVLC",
+            if (aj.exoTextura) "Superficie: TextureView (cambiar a SurfaceView)" else "Superficie: SurfaceView (cambiar a TextureView)",
+            "Información del vídeo"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Media3")
+            .setItems(etiquetas) { _, cual ->
+                when (cual) {
+                    0 -> abrirConVlc(null)
+                    1 -> {
+                        guardarPos()
+                        aj.exoTextura = !aj.exoTextura
+                        recreate()
+                    }
+                    else -> informacion()
+                }
+            }
+            .show()
+    }
+
+    private fun informacion() {
+        val p = jugador ?: return
+        val v = p.videoFormat
+        val a = p.audioFormat
+        val sb = StringBuilder()
+        sb.append("Vídeo: ")
+        if (v == null) sb.append("—") else {
+            sb.append(v.sampleMimeType ?: "?").append("  ").append(v.width).append("×").append(v.height)
+            if (v.frameRate > 0) sb.append("  ").append(String.format("%.2f", v.frameRate)).append(" fps")
+            if (!v.codecs.isNullOrEmpty()) sb.append("\nPerfil: ").append(v.codecs)
+        }
+        sb.append("\nDecodificador: ").append(if (decodificadorVideo.isEmpty()) "—" else decodificadorVideo)
+        sb.append("\n\nAudio: ")
+        if (a == null) sb.append("—") else {
+            sb.append(a.sampleMimeType ?: "?")
+            if (a.channelCount > 0) sb.append("  ").append(a.channelCount).append(" canales")
+            if (a.sampleRate > 0) sb.append("  ").append(a.sampleRate).append(" Hz")
+        }
+        sb.append("\n\nSuperficie: ").append(if (aj.exoTextura) "TextureView" else "SurfaceView")
+        AlertDialog.Builder(this)
+            .setTitle(titulo)
+            .setMessage(sb.toString())
+            .setPositiveButton("Cerrar", null)
+            .show()
+    }
+
+    // ---------------------------------------------------------------- mando y pantalla
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO)
+        ) {
+            if (event.repeatCount == 0) opciones()
+            return true
+        }
+        if (event.keyCode == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(event)
+        return vista.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun inmersivo() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) inmersivo()
+    }
+
+    // ---------------------------------------------------------------- ciclo de vida
+
+    override fun onStart() {
+        super.onStart()
+        if (estabaReproduciendo) jugador?.play()
+    }
+
+    override fun onStop() {
+        estabaReproduciendo = jugador?.isPlaying == true
+        jugador?.pause()
+        guardarPos()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        guardarPos()
+        try { vista.player = null } catch (e: Throwable) { /* nada */ }
+        jugador?.release()
+        jugador = null
+        super.onDestroy()
+    }
+}
