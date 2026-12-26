@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Permiso de control: solo apps firmadas con la misma clave (Optimo) pueden arrancar, parar o recibir el estado. -->
+    <permission
+        android:name="com.optimo.navegador.tv.permission.TORCONTROL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.optimo.navegador.tv.permission.TORCONTROL" />
+
+    <application>
+
+        <activity
+            android:name=".PrincipalActivity"
+            android:label="Tor"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:exported="false" />
+
+        <!-- Pantalla invisible que abre Optimo (un arranque desde una app visible está permitido en segundo plano) para
+             iniciar, parar o pedir nueva identidad. Se abre con intent explícito; sin permiso de control no se puede usar. -->
+        <activity
+            android:name=".ControlActivity"
+            android:exported="false"
+            android:permission="com.optimo.navegador.tv.permission.TORCONTROL"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <activity
+            android:name=".AjustesActivity"
+            android:label="Tor"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:exported="false" />
+
+        <!-- Órdenes de Optimo por broadcast (DETENER, IDENTIDAD, ESTADO): solo con el permiso de control (misma firma). -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="false"
+            android:permission="com.optimo.navegador.tv.permission.TORCONTROL">
+            <intent-filter>
+                <action android:name="com.optimo.tor.DETENER" />
+                <action android:name="com.optimo.tor.IDENTIDAD" />
+                <action android:name="com.optimo.tor.ESTADO" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".ServicioTor"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Proxy local de Tor para el navegador Optimo" />
+        </service>
+    </application>
+</manifest>
