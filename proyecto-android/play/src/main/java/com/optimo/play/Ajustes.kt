@@ -94,6 +94,11 @@ class Ajustes(ctx: Context) {
         get() = sp.getInt("motor_video", 0)
         set(v) { sp.edit().putInt("motor_video", v.coerceIn(0, 1)).apply() }
 
+    /** Torrents (magnet / .torrent) con Media3: el servicio sigue descargando y Media3 lee el flujo local. Si falla, vuelve a libVLC. */
+    var torrentsMedia3: Boolean
+        get() = sp.getBoolean("torrents_media3", true)
+        set(v) { sp.edit().putBoolean("torrents_media3", v).apply() }
+
     /** Media3 pinta en TextureView en vez de SurfaceView (por si la imagen sale en negro). */
     var exoTextura: Boolean
         get() = sp.getBoolean("exo_textura", false)
