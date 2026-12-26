@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Enviar a la tele: buscar receptores DLNA (multidifusión) y Chromecast en la red local. -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- Sin permisos de almacenamiento: los archivos se abren con el selector del sistema o desde otras apps. -->
+
+    <!-- Para saber si está instalado el gestor de archivos propio y poder abrirlo. -->
+    <queries>
+        <package android:name="com.carpe.gestorarchivos" />
+    </queries>
+
+    <application>
+
+        <activity
+            android:name=".MainActivity"
+            android:theme="@style/Theme.Play"
+            android:label="Optimo Play"
+            android:icon="@mipmap/ic_play"
+            android:roundIcon="@mipmap/ic_play_round"
+            android:banner="@drawable/banner_play"
+                        android:exported="true"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".PlayerActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="fullUser"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|density|layoutDirection|uiMode|fontScale">
+
+            <!-- Contrato con Optimo (y cualquier otra app): ACTION_VIEW con la URL, el magnet o el archivo. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/x-mpegURL" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+                <data android:mimeType="application/dash+xml" />
+                <data android:mimeType="application/x-bittorrent" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="magnet" />
+            </intent-filter>
+
+            <!-- Enlaces sin tipo MIME declarado: por extension. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:pathPattern=".*\\.mkv" />
+                <data android:pathPattern=".*\\.mp4" />
+                <data android:pathPattern=".*\\.webm" />
+                <data android:pathPattern=".*\\.avi" />
+                <data android:pathPattern=".*\\.m3u8" />
+                <data android:pathPattern=".*\\.m3u" />
+                <data android:pathPattern=".*\\.mpd" />
+                <data android:pathPattern=".*\\.torrent" />
+            </intent-filter>
+
+            <!-- "Compartir" un enlace o magnet desde cualquier app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AjustesActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="false" />
+
+        <activity
+            android:name=".CarpetasActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="false" />
+
+        <activity
+            android:name=".ListasActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="false" />
+
+        <activity
+            android:name=".EditorListaActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="false" />
+
+        <activity
+            android:name=".DescargasActivity"
+            android:theme="@style/Theme.Play"
+                        android:exported="false" />
+
+        <service
+            android:name=".PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+
+</manifest>
