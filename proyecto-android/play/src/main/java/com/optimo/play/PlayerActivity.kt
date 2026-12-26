@@ -119,6 +119,8 @@ class PlayerActivity : Activity() {
     private var conservarAlSalir = false
     /** Optimo TV: «atrás» aparta el reproductor sin pararlo (queda como entrada en la lista de pestañas). */
     private var minimizando = false
+    /** El torrent pasa a ExoActivity: al cerrar esta pantalla NO se detiene el servicio. */
+    private var traspasoAExo = false
 
     // ---- emisión a la tele (mando remoto)
     private lateinit var panelRemoto: LinearLayout
@@ -168,6 +170,7 @@ class PlayerActivity : Activity() {
             val pc = pendienteCola
             pendienteCola = null
             if (pc != null) abrirColaConfirmando(s, pc) else if (p != null) abrirConfirmando(s, p)
+            else if (intent?.getBooleanExtra(MotorMedia3.EXTRA_CONTINUAR_TORRENT_VLC, false) == true) s.continuarTorrentConVlc()
             adjuntarSiHaceFalta()
         }
 
@@ -237,6 +240,27 @@ class PlayerActivity : Activity() {
             startActivity(MotorMedia3.intent(this, f))
             true
         } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** El torrent ya está listo para verse: abre ExoActivity con el flujo local y cierra esta pantalla sin parar el servicio. */
+    private fun delegarTorrentAExo(s: PlaybackService): Boolean {
+        val p = s.tomarPedidoMedia3() ?: return false
+        val i = Intent(this, ExoActivity::class.java)
+        i.action = Intent.ACTION_VIEW
+        i.data = Uri.parse(p.url)
+        i.putExtra("title", p.titulo)
+        i.putExtra("clave_pos", p.clave)
+        i.putExtra("torrent", true)
+        return try {
+            traspasoAExo = true
+            startActivity(i)
+            finish()
+            true
+        } catch (e: Exception) {
+            traspasoAExo = false
+            s.continuarTorrentConVlc()
             false
         }
     }
@@ -449,7 +473,7 @@ class PlayerActivity : Activity() {
         detenerCast = null
         try { unbindService(conexion) } catch (e: Exception) { /* nada */ }
         // Salir con «atrás» detiene la reproducción; ir al escritorio o bloquear NO destruye la actividad.
-        if (isFinishing && !minimizando) {
+        if (isFinishing && !minimizando && !traspasoAExo) {
             val s = svc
             if (conservarAlSalir && s != null && (s.hayGuardadoPendiente() || s.emisor != null)) s.soloDescarga() else s?.detener()
         }
@@ -1763,6 +1787,7 @@ class PlayerActivity : Activity() {
 
     private fun actualizar() {
         val s = svc ?: return
+        if (s.pedidoMedia3 != null && delegarTorrentAExo(s)) return
         adjuntarSiHaceFalta()
         val m = s.mp
         if (m != null) {
