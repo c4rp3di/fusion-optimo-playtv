@@ -470,3 +470,11 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 - **Posición de inicio (`emitirA`):** nunca cae a menos de 15 s del final ni es negativa.
 - **Validación:** `tools/prueba_emision.py` modela el inicio HLS (directo, VOD con ENDLIST, VOD sin ENDLIST, EVENT), la clasificación «terminó / paró enseguida», el salto de reanudación y la posición de inicio, con casos de prueba.
 - **Sin verificar:** no se ha compilado ni probado con una tele real. Si una tele sigue parando enseguida, ahora lo dice como error y el **registro de emisión** (⋮ › Información) muestra por qué (estado, posición, duración y cuándo paró).
+
+## Motor Media3/ExoPlayer (1.99.3)
+
+- `Media3.kt` decide: archivos y enlaces directos de vídeo (mp4, m4v, mkv, webm, mov, 3gp) → `ExoActivity` (Media3 1.3.1, MediaCodec directo). El resto (torrents, Mega, listas, directos, AVI, audio/colas) sigue en libVLC.
+- `PlayerActivity` desvía en `onCreate`/`onNewIntent` (`derivarAMedia3`). Ajustes → «Motor de vídeo»; menú ⋮ → «Abrir con Media3».
+- `ExoActivity` vuelve sola a libVLC (extra `forzar_vlc`) si Media3 da error o no decodifica el vídeo; si es solo el audio (DTS…) pregunta.
+- Mando: MENÚ/INFO abren opciones (libVLC, SurfaceView/TextureView, información con el nombre del decodificador).
+- Pendiente en Media3: subtítulos externos/OpenSubtitles, cola, PiP, segundo plano.
