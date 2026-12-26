@@ -2,10 +2,14 @@ package com.optimo.play
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.IBinder
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -43,6 +47,20 @@ class ExoActivity : Activity() {
     private var jugador: ExoPlayer? = null
 
     private var uri = ""
+    /** Clave de recientes/posición: la URL, o la clave del torrent (la URL de un torrent es un flujo local temporal). */
+    private var clavePos = ""
+    private var esTorrent = false
+    private var servicio: PlaybackService? = null
+
+    private val conexion = object : ServiceConnection {
+        override fun onServiceConnected(n: ComponentName?, b: IBinder?) {
+            servicio = (b as PlaybackService.Enlace).servicio
+        }
+
+        override fun onServiceDisconnected(n: ComponentName?) {
+            servicio = null
+        }
+    }
     private var titulo = ""
     private var referer: String? = null
     private var ua: String? = null
@@ -63,6 +81,9 @@ class ExoActivity : Activity() {
             return
         }
         uri = u
+        esTorrent = intent.getBooleanExtra("torrent", false)
+        clavePos = intent.getStringExtra("clave_pos")?.takeIf { it.isNotEmpty() } ?: u
+        if (esTorrent) bindService(Intent(this, PlaybackService::class.java), conexion, Context.BIND_AUTO_CREATE)
         titulo = intent.getStringExtra("title")?.takeIf { it.isNotBlank() } ?: Utiles.nombreDe(this, u)
         referer = intent.getStringExtra("referer")
         ua = intent.getStringExtra("user_agent")
@@ -91,8 +112,9 @@ class ExoActivity : Activity() {
 
         val http = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+            .setConnectTimeoutMs(if (esTorrent) 30_000 else 15_000)
+            // Un torrent espera a que lleguen las piezas pedidas: lecturas largas.
+            .setReadTimeoutMs(if (esTorrent) 180_000 else 20_000)
         ua?.takeIf { it.isNotBlank() }?.let { http.setUserAgent(it) }
         referer?.takeIf { it.isNotBlank() }?.let { http.setDefaultRequestProperties(mapOf("Referer" to it)) }
 
@@ -119,7 +141,7 @@ class ExoActivity : Activity() {
                 if (state == Player.STATE_READY) preparado = true
                 if (state == Player.STATE_ENDED) {
                     terminado = true
-                    aj.guardarPosicion(uri, 0L)
+                    aj.guardarPosicion(clavePos, 0L)
                     finish()
                 }
             }
@@ -150,8 +172,8 @@ class ExoActivity : Activity() {
             .setUri(Uri.parse(uri))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(titulo).build())
             .build()
-        aj.registrar(uri, titulo)
-        val pos = aj.posicion(uri)
+        aj.registrar(clavePos, titulo)
+        val pos = aj.posicion(clavePos)
         if (pos > 15_000) p.setMediaItem(item, pos) else p.setMediaItem(item)
         p.prepare()
         p.playWhenReady = true
@@ -186,13 +208,18 @@ class ExoActivity : Activity() {
         guardarPos()
         if (motivo != null) Toast.makeText(this, motivo, Toast.LENGTH_LONG).show()
         val i = Intent(this, PlayerActivity::class.java)
-        i.action = Intent.ACTION_VIEW
-        i.data = Uri.parse(uri)
-        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        i.putExtra(MotorMedia3.EXTRA_FORZAR_VLC, true)
-        i.putExtra("title", titulo)
-        referer?.let { i.putExtra("referer", it) }
-        ua?.let { i.putExtra("user_agent", it) }
+        if (esTorrent) {
+            // El torrent lo sigue gestionando el servicio: PlayerActivity solo le pide continuar con libVLC.
+            i.putExtra(MotorMedia3.EXTRA_CONTINUAR_TORRENT_VLC, true)
+        } else {
+            i.action = Intent.ACTION_VIEW
+            i.data = Uri.parse(uri)
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            i.putExtra(MotorMedia3.EXTRA_FORZAR_VLC, true)
+            i.putExtra("title", titulo)
+            referer?.let { i.putExtra("referer", it) }
+            ua?.let { i.putExtra("user_agent", it) }
+        }
         startActivity(i)
         finish()
     }
@@ -203,7 +230,7 @@ class ExoActivity : Activity() {
         if (!preparado || terminado) return
         val t = p.currentPosition
         val d = p.duration
-        if (t > 15_000 && (d <= 0 || t < d - 30_000)) aj.guardarPosicion(uri, t) else aj.guardarPosicion(uri, 0L)
+        if (t > 15_000 && (d <= 0 || t < d - 30_000)) aj.guardarPosicion(clavePos, t) else aj.guardarPosicion(clavePos, 0L)
     }
 
     // ---------------------------------------------------------------- opciones (botón MENÚ)
@@ -309,6 +336,14 @@ class ExoActivity : Activity() {
         try { vista.player = null } catch (e: Throwable) { /* nada */ }
         jugador?.release()
         jugador = null
+        if (esTorrent) {
+            // Salir del reproductor (no girar la pantalla ni pasar a libVLC) detiene el torrent, igual que en libVLC.
+            val sv = servicio
+            if (isFinishing && !saliendoAVlc && sv != null) {
+                if (sv.hayGuardadoPendiente()) sv.soloDescarga() else sv.detener()
+            }
+            try { unbindService(conexion) } catch (e: Exception) { /* nada */ }
+        }
         super.onDestroy()
     }
 }
