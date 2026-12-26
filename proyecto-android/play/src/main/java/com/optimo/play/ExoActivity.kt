@@ -11,7 +11,12 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.OpenableColumns
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -19,6 +24,7 @@ import android.view.WindowManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -73,6 +79,7 @@ class ExoActivity : Activity() {
     private val PEDIR_SUBTITULO = 4242
     private val subsExternos = ArrayList<MediaItem.SubtitleConfiguration>()
     private var opcionesAbiertas = false
+    private var botonOpciones: View? = null
 
     private var preparado = false
     private var terminado = false
@@ -102,6 +109,29 @@ class ExoActivity : Activity() {
         raiz.setBackgroundColor(0xFF000000.toInt())
         vista = layoutInflater.inflate(if (aj.exoTextura) R.layout.play_exo_textura else R.layout.play_exo_surface, raiz, false) as PlayerView
         raiz.addView(vista)
+
+        // Botón «Opciones» siempre a mano (ratón o mando): sale con los controles y al mover el ratón.
+        val d = resources.displayMetrics.density
+        val boton = TextView(this)
+        boton.text = "⋮  Opciones"
+        boton.setTextColor(Color.WHITE)
+        boton.textSize = 17f
+        boton.setPadding((16 * d).toInt(), (10 * d).toInt(), (16 * d).toInt(), (10 * d).toInt())
+        val fondo = GradientDrawable()
+        fondo.setColor(0xB3000000.toInt())
+        fondo.cornerRadius = 8 * d
+        boton.background = fondo
+        boton.isFocusable = true
+        boton.isClickable = true
+        boton.setOnClickListener { opciones() }
+        val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT)
+        lp.gravity = Gravity.TOP or Gravity.END
+        lp.setMargins(0, (28 * d).toInt(), (32 * d).toInt(), 0)
+        raiz.addView(boton, lp)
+        botonOpciones = boton
+        vista.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { vis ->
+            botonOpciones?.visibility = if (vis == View.VISIBLE) View.VISIBLE else View.GONE
+        })
         setContentView(raiz)
         inmersivo()
 
@@ -110,7 +140,7 @@ class ExoActivity : Activity() {
 
         if (!aj.exoPista) {
             aj.exoPista = true
-            Toast.makeText(this, "Mantén pulsado OK (o botón MENÚ): opciones y subtítulos. CC en los controles = subtítulos", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Opciones y subtítulos: botón «⋮ Opciones» arriba a la derecha (o mantén OK). CC en los controles = subtítulos", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -491,6 +521,16 @@ class ExoActivity : Activity() {
     }
 
     // ---------------------------------------------------------------- mando y pantalla
+
+    /** Al mover el ratón se muestran los controles y el botón «Opciones». */
+    override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean {
+        if (ev.action == MotionEvent.ACTION_HOVER_MOVE && ev.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            try {
+                if (!vista.isControllerFullyVisible) vista.showController()
+            } catch (e: Throwable) { /* nada */ }
+        }
+        return super.dispatchGenericMotionEvent(ev)
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN &&
