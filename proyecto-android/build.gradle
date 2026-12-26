@@ -24,3 +24,15 @@ subprojects {
         if (name.startsWith('check') && name.endsWith('AarMetadata')) enabled = false
     }
 }
+
+// tor-android trae kotlin-stdlib 2.2.10 y el compilador de Optimo/Play es Kotlin 1.9.24: al COMPILAR se usa la 1.9.24 (la app en marcha
+// sigue usando la 2.2.10, que la librería de Tor necesita). El modulo tor ya tiene su propio ajuste.
+subprojects { sp ->
+    if (sp.name != 'tor') {
+        sp.configurations.configureEach { c ->
+            if (c.name.endsWith('CompileClasspath')) {
+                c.resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.9.24'
+            }
+        }
+    }
+}
