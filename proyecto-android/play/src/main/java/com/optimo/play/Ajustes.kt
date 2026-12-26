@@ -106,8 +106,8 @@ class Ajustes(ctx: Context) {
 
     /** Ya se avisó de que el botón MENÚ del mando abre las opciones de Media3. */
     var exoPista: Boolean
-        get() = sp.getBoolean("exo_pista", false)
-        set(v) { sp.edit().putBoolean("exo_pista", v).apply() }
+        get() = sp.getBoolean("exo_pista2", false)
+        set(v) { sp.edit().putBoolean("exo_pista2", v).apply() }
 
     /** Decodificación de vídeo: 0 automática (hardware si puede), 1 solo software, 2 hardware forzado. */
     var decodificacion: Int
