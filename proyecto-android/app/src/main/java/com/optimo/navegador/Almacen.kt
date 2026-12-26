@@ -1271,9 +1271,11 @@ class Ajustes(contexto: Context) {
     /**
      * Qué hacer con un enlace o descarga de vídeo, audio o torrent:
      * 0 preguntar cada vez, 1 en el navegador (como antes: se abre o descarga en Optimo), 2 siempre en otra app ([appMedio]).
+     * Por defecto 2 con Optimo Play (integrado en Optimo TV): todo lo multimedia se abre directamente en el reproductor, sin preguntar.
+     * Se cambia en Ajustes › Enlaces multimedia, magnets y Mega.
      */
     var modoMedio: Int
-        get() = sp.getInt("medio_modo", 0).coerceIn(0, 2)
+        get() = sp.getInt("medio_modo", 2).coerceIn(0, 2)
         set(v) {
             sp.edit().putInt("medio_modo", v).apply()
         }
@@ -1285,9 +1287,12 @@ class Ajustes(contexto: Context) {
             sp.edit().putString("medio_app", v).apply()
         }
 
-    /** Lo mismo para enlaces magnet: 0 preguntar, 1 automático (Optimo Play si está instalada; si no, el selector del sistema), 2 siempre en [appMagnet]. */
+    /**
+     * Lo mismo para enlaces magnet: 0 preguntar, 1 automático (Optimo Play; en Optimo TV va integrada), 2 siempre en [appMagnet].
+     * Por defecto automático: en Optimo TV un magnet se abre directamente en el Optimo Play integrado, sin preguntar.
+     */
     var modoMagnet: Int
-        get() = sp.getInt("magnet_modo", 0).coerceIn(0, 2)
+        get() = sp.getInt("magnet_modo", 1).coerceIn(0, 2)
         set(v) {
             sp.edit().putInt("magnet_modo", v).apply()
         }
