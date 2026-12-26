@@ -182,9 +182,18 @@ class ExoActivity : Activity() {
     /** Si hay vídeo o audio que este equipo no decodifica con Media3, se vuelve a libVLC (vídeo) o se pregunta (audio). */
     private fun comprobarPistas(t: Tracks) {
         if (avisoTracksMostrado || saliendoAVlc) return
-        if (t.containsType(C.TRACK_TYPE_VIDEO) && !t.isTypeSupported(C.TRACK_TYPE_VIDEO)) {
+        // «Excede las capacidades» (nivel, tamaño o velocidad que el decodificador no declara) NO cuenta como no soportado:
+        // Kodi lo intenta igualmente y suele funcionar. Si de verdad falla, lo recoge onPlayerError y se vuelve a libVLC.
+        if (t.containsType(C.TRACK_TYPE_VIDEO) && !t.isTypeSupported(C.TRACK_TYPE_VIDEO, true)) {
             avisoTracksMostrado = true
-            abrirConVlc("Este equipo no decodifica el vídeo con Media3: se abre con libVLC")
+            jugador?.pause()
+            AlertDialog.Builder(this)
+                .setTitle("Vídeo no compatible con Media3")
+                .setMessage(diagnosticoVideo(t))
+                .setPositiveButton("Abrir con libVLC") { _, _ -> abrirConVlc(null) }
+                .setNegativeButton("Cerrar") { _, _ -> finish() }
+                .setCancelable(false)
+                .show()
             return
         }
         if (t.containsType(C.TRACK_TYPE_AUDIO) && !t.isTypeSupported(C.TRACK_TYPE_AUDIO)) {
@@ -199,6 +208,53 @@ class ExoActivity : Activity() {
                 .setCancelable(false)
                 .show()
         }
+    }
+
+    private fun nombreSoporte(v: Int): String = when (v) {
+        C.FORMAT_HANDLED -> "compatible"
+        C.FORMAT_EXCEEDS_CAPABILITIES -> "excede lo que declara el decodificador"
+        C.FORMAT_UNSUPPORTED_DRM -> "DRM no soportado"
+        C.FORMAT_UNSUPPORTED_SUBTYPE -> "perfil o códec no soportado"
+        else -> "sin decodificador para este tipo"
+    }
+
+    /** Decodificadores de vídeo del sistema para [mime] y los perfiles/niveles que declaran (para saber por qué no se admite). */
+    private fun decodificadoresDe(mime: String): String {
+        val sb = StringBuilder()
+        try {
+            val lista = android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).codecInfos
+            var n = 0
+            for (ci in lista) {
+                if (ci.isEncoder || ci.supportedTypes.none { it.equals(mime, true) }) continue
+                val cap = ci.getCapabilitiesForType(mime)
+                val tipo = if (Build.VERSION.SDK_INT >= 29) (if (ci.isHardwareAccelerated) "HW" else "SW") else "?"
+                sb.append("• ").append(ci.name).append(" [").append(tipo).append("] perfiles/niveles: ")
+                    .append(cap.profileLevels.joinToString(" ") { it.profile.toString() + "/" + it.level }).append('\n')
+                if (++n >= 6) break
+            }
+            if (n == 0) sb.append("• ninguno declara ").append(mime).append('\n')
+        } catch (e: Throwable) {
+            sb.append("• no se pudo consultar la lista\n")
+        }
+        return sb.toString()
+    }
+
+    private fun diagnosticoVideo(t: Tracks): String {
+        val sb = StringBuilder()
+        var mime = "video/hevc"
+        for (g in t.groups) {
+            if (g.type != C.TRACK_TYPE_VIDEO) continue
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                mime = f.sampleMimeType ?: mime
+                sb.append(f.sampleMimeType ?: "?").append("  ").append(f.width).append("×").append(f.height)
+                if (f.frameRate > 0) sb.append("  ").append(String.format("%.2f", f.frameRate)).append(" fps")
+                if (!f.codecs.isNullOrEmpty()) sb.append("\nPerfil: ").append(f.codecs)
+                sb.append("\nSoporte: ").append(nombreSoporte(g.getTrackSupport(i))).append("\n\n")
+            }
+        }
+        sb.append("Decodificadores del equipo para ").append(mime).append(":\n").append(decodificadoresDe(mime))
+        return sb.toString()
     }
 
     /** Guarda dónde va y abre la misma fuente en PlayerActivity forzando libVLC. */
@@ -275,7 +331,10 @@ class ExoActivity : Activity() {
             if (a.channelCount > 0) sb.append("  ").append(a.channelCount).append(" canales")
             if (a.sampleRate > 0) sb.append("  ").append(a.sampleRate).append(" Hz")
         }
-        sb.append("\n\nSuperficie: ").append(if (aj.exoTextura) "TextureView" else "SurfaceView")
+        if (v != null && !v.sampleMimeType.isNullOrEmpty()) {
+            sb.append("\n\nDecodificadores para ").append(v.sampleMimeType).append(":\n").append(decodificadoresDe(v.sampleMimeType!!))
+        }
+        sb.append("\nSuperficie: ").append(if (aj.exoTextura) "TextureView" else "SurfaceView")
         AlertDialog.Builder(this)
             .setTitle(titulo)
             .setMessage(sb.toString())
