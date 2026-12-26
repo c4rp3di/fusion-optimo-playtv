@@ -35,6 +35,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Reproductor Media3/ExoPlayer: solo lo abre PlayerActivity (no se exporta). -->
+        <activity
+            android:name=".ExoActivity"
+            android:theme="@style/Theme.Play"
+            android:exported="false"
+            android:launchMode="standard"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|density|layoutDirection|uiMode|fontScale" />
+
         <activity
             android:name=".PlayerActivity"
             android:theme="@style/Theme.Play"
