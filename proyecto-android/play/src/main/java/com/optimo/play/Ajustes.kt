@@ -89,6 +89,21 @@ class Ajustes(ctx: Context) {
     // ---------------------------------------------------------------- reproduccion
 
     /** Seguir sonando al bloquear la pantalla o salir al escritorio (con notificación de control). */
+    /** Motor de vídeo: 0 Media3/ExoPlayer cuando se pueda (archivos y enlaces directos), 1 siempre libVLC. */
+    var motorVideo: Int
+        get() = sp.getInt("motor_video", 0)
+        set(v) { sp.edit().putInt("motor_video", v.coerceIn(0, 1)).apply() }
+
+    /** Media3 pinta en TextureView en vez de SurfaceView (por si la imagen sale en negro). */
+    var exoTextura: Boolean
+        get() = sp.getBoolean("exo_textura", false)
+        set(v) { sp.edit().putBoolean("exo_textura", v).apply() }
+
+    /** Ya se avisó de que el botón MENÚ del mando abre las opciones de Media3. */
+    var exoPista: Boolean
+        get() = sp.getBoolean("exo_pista", false)
+        set(v) { sp.edit().putBoolean("exo_pista", v).apply() }
+
     /** Decodificación de vídeo: 0 automática (hardware si puede), 1 solo software, 2 hardware forzado. */
     var decodificacion: Int
         get() = sp.getInt("decod", 0)
