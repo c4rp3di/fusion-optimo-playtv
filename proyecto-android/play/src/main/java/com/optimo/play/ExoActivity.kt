@@ -25,6 +25,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.EditText
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -35,6 +36,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -83,14 +85,31 @@ class ExoActivity : Activity() {
     private var ua: String? = null
 
     private val PEDIR_SUBTITULO = 4242
-    private val subsExternos = ArrayList<MediaItem.SubtitleConfiguration>()
     private var opcionesAbiertas = false
     private var botonOpciones: View? = null
-    /** Subtítulo externo tal cual se cargó (para regenerarlo con otro desfase) y desfase actual en ms (+ = más tarde). */
-    private var subOriginal: File? = null
-    private var desfaseSubsMs = 0L
+    private lateinit var raiz: FrameLayout
     private val h = Handler(Looper.getMainLooper())
-    private val reaplicarSub = Runnable { aplicarSubExterno() }
+
+    // Subtítulo externo (archivo u OpenSubtitles): NO entra en Media3 (reabrir el vídeo bloquea torrents y enlaces).
+    // Se lee con Subs.leerCues y se pinta en una capa propia (subExt) siguiendo la posición del vídeo.
+    private var subExt: SubtitleView? = null
+    private var cuesExt: List<Subs.Cue> = emptyList()
+    private var textoSubExt: String? = null
+    /** Desfase en ms (positivo = más tarde), igual que en libVLC. Se aplica en vivo. */
+    private var desfaseSubsMs = 0L
+
+    // Barra de sincronización (la misma que en libVLC)
+    private lateinit var barraSync: LinearLayout
+    private lateinit var syncTv: TextView
+    private var cuesSync: List<Long> = emptyList()
+    private var cueObjetivo = -1L
+
+    private val tickSubs = object : Runnable {
+        override fun run() {
+            actualizarSubExterno()
+            h.postDelayed(this, 100)
+        }
+    }
 
     private var preparado = false
     private var terminado = false
@@ -116,10 +135,11 @@ class ExoActivity : Activity() {
         ua = intent.getStringExtra("user_agent")
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val raiz = FrameLayout(this)
+        raiz = FrameLayout(this)
         raiz.setBackgroundColor(0xFF000000.toInt())
         vista = layoutInflater.inflate(if (aj.exoTextura) R.layout.play_exo_textura else R.layout.play_exo_surface, raiz, false) as PlayerView
         raiz.addView(vista)
+        construirCapaSubs()
 
         // Botón «Opciones» siempre a mano (ratón o mando): sale con los controles y al mover el ratón.
         val d = resources.displayMetrics.density
@@ -207,6 +227,11 @@ class ExoActivity : Activity() {
 
             override fun onTracksChanged(tracks: Tracks) {
                 comprobarPistas(tracks)
+            }
+
+            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+                // Si se activa una pista incrustada (botón CC), el subtítulo externo se retira.
+                if (cuesExt.isNotEmpty() && !parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) quitarSubExterno()
             }
         })
         p.addAnalyticsListener(object : AnalyticsListener {
@@ -348,7 +373,6 @@ class ExoActivity : Activity() {
         val b = MediaItem.Builder()
             .setUri(Uri.parse(uri))
             .setMediaMetadata(MediaMetadata.Builder().setTitle(titulo).build())
-        if (subsExternos.isNotEmpty()) b.setSubtitleConfigurations(subsExternos)
         return b.build()
     }
 
@@ -384,19 +408,20 @@ class ExoActivity : Activity() {
         val p = jugador ?: return
         val etiquetas = ArrayList<String>()
         val acciones = ArrayList<() -> Unit>()
-        val sinSubs = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
-        etiquetas.add((if (sinSubs) "● " else "") + "Sin subtítulos")
-        acciones.add {
-            p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-        }
+        val textoOff = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+        val externo = cuesExt.isNotEmpty()
+        etiquetas.add((if (textoOff && !externo) "● " else "") + "Sin subtítulos")
+        acciones.add { quitarSubExterno(); desactivarTextoMedia3() }
+        var imagen = 0
         for (g in p.currentTracks.groups) {
             if (g.type != C.TRACK_TYPE_TEXT) continue
             for (i in 0 until g.length) {
-                if (!g.isTrackSupported(i)) continue
+                if (!g.isTrackSupported(i)) { imagen++; continue }
                 val f = g.getTrackFormat(i)
                 val nombre = f.label ?: f.language ?: ("Pista " + (i + 1))
-                etiquetas.add((if (g.isTrackSelected(i) && !sinSubs) "● " else "") + nombre)
+                etiquetas.add((if (g.isTrackSelected(i) && !textoOff && !externo) "● " else "") + nombre)
                 acciones.add {
+                    quitarSubExterno()
                     p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i))
@@ -404,50 +429,216 @@ class ExoActivity : Activity() {
                 }
             }
         }
+        if (externo) { etiquetas.add("● Subtítulo cargado (archivo u OpenSubtitles)"); acciones.add { } }
+        if (imagen > 0) {
+            etiquetas.add("Hay subtítulos de imagen (PGS/VobSub): solo se ven en libVLC → abrir con libVLC")
+            acciones.add { abrirConVlc(null) }
+        }
         etiquetas.add("Cargar archivo de subtítulos…"); acciones.add { elegirArchivoSubs() }
         etiquetas.add("Buscar en OpenSubtitles…"); acciones.add { buscarSubsOnline() }
-        etiquetas.add("Sincronizar / desfase…"); acciones.add { menuSync() }
-        if (subOriginal != null) {
-            etiquetas.add("Quitar el subtítulo cargado")
-            acciones.add {
-                subOriginal = null
-                desfaseSubsMs = 0L
-                subsExternos.clear()
-                reabrirConSubs()
-            }
-        }
+        etiquetas.add("Sincronizar / desfase…"); acciones.add { abrirSync() }
+        if (externo) { etiquetas.add("Quitar el subtítulo cargado"); acciones.add { quitarSubExterno() } }
         etiquetas.add("Estilo (tamaño, color, fondo…)"); acciones.add { DialogoSubs.estilo(this, aj) { aplicarEstiloSubs() } }
         mostrarLista("Subtítulos", etiquetas, acciones)
     }
 
-    private fun menuSync() {
-        if (subOriginal == null) {
+    private fun desactivarTextoMedia3() {
+        val p = jugador ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    }
+
+    private fun quitarSubExterno() {
+        cuesExt = emptyList()
+        cuesSync = emptyList()
+        cueObjetivo = -1L
+        desfaseSubsMs = 0L
+        textoSubExt = null
+        subExt?.setCues(emptyList())
+        if (::barraSync.isInitialized) barraSync.visibility = View.GONE
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun txt(t: String, tam: Float): TextView {
+        val tv = TextView(this)
+        tv.text = t
+        tv.textSize = tam
+        tv.setTextColor(Color.WHITE)
+        tv.gravity = Gravity.CENTER
+        tv.setPadding(dp(12), dp(8), dp(12), dp(8))
+        return tv
+    }
+
+    private fun miniBoton(t: String, alPulsar: () -> Unit): TextView {
+        val tv = txt(t, 14f)
+        tv.minWidth = dp(44)
+        tv.minHeight = dp(40)
+        tv.setBackgroundColor(0x33FFFFFF)
+        tv.setPadding(dp(8), dp(4), dp(8), dp(4))
+        tv.isFocusable = true
+        tv.setOnClickListener { alPulsar() }
+        return tv
+    }
+
+    private fun aviso(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
+
+    /** Capa propia de subtítulos externos + barra de sincronización (misma que en libVLC: ±, línea ◀ ▶, AHORA, 0, ✕). */
+    private fun construirCapaSubs() {
+        val sv = SubtitleView(this)
+        sv.isClickable = false
+        sv.isFocusable = false
+        raiz.addView(sv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        subExt = sv
+
+        barraSync = LinearLayout(this)
+        barraSync.orientation = LinearLayout.VERTICAL
+        barraSync.setBackgroundColor(0xAA000000.toInt())
+        barraSync.setPadding(dp(8), dp(4), dp(8), dp(6))
+        barraSync.isClickable = true
+        barraSync.visibility = View.GONE
+
+        syncTv = txt("", 14f)
+        barraSync.addView(syncTv)
+
+        fun fila(vararg items: View): LinearLayout {
+            val f = LinearLayout(this)
+            f.orientation = LinearLayout.HORIZONTAL
+            f.gravity = Gravity.CENTER
+            for (v in items) {
+                val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                lp.setMargins(dp(2), dp(2), dp(2), dp(2))
+                f.addView(v, lp)
+            }
+            return f
+        }
+
+        val botonesPaso = ArrayList<View>()
+        for (paso in longArrayOf(-500L, -100L, -50L, 50L, 100L, 500L)) {
+            botonesPaso.add(miniBoton((if (paso > 0) "+" else "") + paso) { fijarDesfase(desfaseSubsMs + paso) })
+        }
+        barraSync.addView(fila(*botonesPaso.toTypedArray()))
+        barraSync.addView(
+            fila(
+                miniBoton("◀ Línea") { irALinea(-1) },
+                miniBoton("Línea ▶") { irALinea(1) },
+                miniBoton("● AHORA") { fijarAhora() },
+                miniBoton("0") { fijarDesfase(0L) },
+                miniBoton("✕") { barraSync.visibility = View.GONE }
+            )
+        )
+        val ayuda = txt("«Línea ▶» salta un poco antes de un diálogo. Pulsa «AHORA» justo cuando EMPIECES a oír esa frase.", 11f)
+        ayuda.alpha = 0.75f
+        barraSync.addView(ayuda)
+
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
+        lp.topMargin = dp(84)
+        lp.rightMargin = dp(32)
+        raiz.addView(barraSync, lp)
+    }
+
+    private fun abrirSync() {
+        if (cuesExt.isEmpty()) {
             Toast.makeText(
                 this,
-                "El desfase solo se aplica a subtítulos cargados desde archivo u OpenSubtitles. Los incrustados en el vídeo no se pueden desplazar con Media3: ábrelo con libVLC.",
+                "La sincronización necesita un subtítulo cargado (archivo u OpenSubtitles). Los incrustados en el vídeo no se pueden desplazar con Media3: ábrelo con libVLC.",
                 Toast.LENGTH_LONG
             ).show()
             return
         }
-        DialogoSubs.desfase(this, "Desfase de subtítulos", desfaseSubsMs) { ms ->
-            desfaseSubsMs = ms
-            // Cada cambio reabre el vídeo un instante: se espera a que dejes de pulsar.
-            h.removeCallbacks(reaplicarSub)
-            h.postDelayed(reaplicarSub, 1200)
-        }
+        cueObjetivo = -1L
+        barraSync.visibility = View.VISIBLE
+        pintarSync()
     }
 
-    /** Estilo de los subtítulos con los mismos ajustes que usa libVLC (tamaño, color, fondo, contorno, negrita, altura). */
+    private fun pintarSync() {
+        val linea = if (cueObjetivo >= 0 && cuesSync.isNotEmpty()) "  ·  línea ${cuesSync.indexOf(cueObjetivo) + 1}/${cuesSync.size}" else ""
+        syncTv.text = "Desfase: " + (if (desfaseSubsMs > 0) "+" else "") + desfaseSubsMs + " ms" + linea
+    }
+
+    private fun fijarDesfase(ms: Long) {
+        desfaseSubsMs = ms
+        pintarSync()
+        actualizarSubExterno()
+    }
+
+    /** Salta a un instante un poco anterior a la línea siguiente/anterior para poder oírla entera. */
+    private fun irALinea(dir: Int) {
+        val p = jugador ?: return
+        if (cuesSync.isEmpty()) {
+            aviso("Esta función necesita subtítulos externos")
+            return
+        }
+        val t = p.currentPosition
+        val idx = if (cueObjetivo >= 0) {
+            cuesSync.indexOf(cueObjetivo) + dir
+        } else if (dir > 0) {
+            cuesSync.indexOfFirst { it + desfaseSubsMs > t + 300L }
+        } else {
+            cuesSync.indexOfLast { it + desfaseSubsMs < t - 1500L }
+        }
+        if (idx < 0 || idx >= cuesSync.size) {
+            aviso("No hay más líneas")
+            return
+        }
+        cueObjetivo = cuesSync[idx]
+        p.seekTo((cueObjetivo + desfaseSubsMs - 1200L).coerceAtLeast(0L))
+        p.play()
+        pintarSync()
+    }
+
+    /** El usuario oye AHORA la línea objetivo: el desfase es la diferencia entre ese instante y el de su subtítulo. */
+    private fun fijarAhora() {
+        val p = jugador ?: return
+        if (cueObjetivo < 0) {
+            aviso("Pulsa «Línea ▶» primero")
+            return
+        }
+        // -250 ms: el tiempo que tarda un dedo en reaccionar. Se afina con los botones ±.
+        val nuevo = p.currentPosition - cueObjetivo - 250L
+        fijarDesfase(nuevo)
+        aviso("Desfase $nuevo ms")
+    }
+
+    /** Pinta la línea (o líneas solapadas) activa según la posición del vídeo y el desfase. */
+    private fun actualizarSubExterno() {
+        val sv = subExt ?: return
+        val p = jugador
+        val cues = cuesExt
+        if (p == null || cues.isEmpty()) return
+        val t = p.currentPosition - desfaseSubsMs
+        var lo = 0
+        var hi = cues.size - 1
+        var idx = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (cues[mid].ini <= t) { idx = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        val activos = ArrayList<String>()
+        var k = idx
+        var n = 0
+        while (k >= 0 && n < 4) {
+            if (cues[k].fin > t) activos.add(0, cues[k].texto)
+            k--
+            n++
+        }
+        val texto = activos.joinToString("\n")
+        if (texto == textoSubExt) return
+        textoSubExt = texto
+        sv.setCues(if (texto.isEmpty()) emptyList() else listOf(androidx.media3.common.text.Cue.Builder().setText(texto).build()))
+    }
+
+    /** Estilo con los mismos ajustes que usa libVLC (tamaño, color, fondo, contorno, negrita, altura), en las dos capas. */
     private fun aplicarEstiloSubs() {
-        val sv = vista.subtitleView ?: return
         val color = 0xFF000000.toInt() or aj.subColor
         val fondo = ((aj.subFondo.coerceIn(0, 100) * 255) / 100) shl 24
         val borde = if (aj.subContorno > 0) CaptionStyleCompat.EDGE_TYPE_OUTLINE else CaptionStyleCompat.EDGE_TYPE_NONE
         val letra = if (aj.subNegrita) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-        sv.setStyle(CaptionStyleCompat(color, fondo, Color.TRANSPARENT, borde, Color.BLACK, letra))
-        sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * aj.subTamano.coerceIn(50, 250) / 100f)
         val alto = vista.height.toFloat().coerceAtLeast(480f)
-        sv.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + aj.subElevar / alto)
+        for (sv in listOfNotNull(vista.subtitleView, subExt)) {
+            sv.setStyle(CaptionStyleCompat(color, fondo, Color.TRANSPARENT, borde, Color.BLACK, letra))
+            sv.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * aj.subTamano.coerceIn(50, 250) / 100f)
+            sv.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + aj.subElevar / alto)
+        }
     }
 
     // ---------------------------------------------------------------- subtítulos externos
@@ -480,59 +671,21 @@ class ExoActivity : Activity() {
         }.start()
     }
 
-    /** Subtítulo nuevo (archivo u OpenSubtitles): desfase a 0 y se reabre el vídeo en el mismo punto con esa pista activada. */
+    /** Subtítulo nuevo (archivo u OpenSubtitles): se lee y se pinta en la capa propia. El vídeo no se toca. */
     private fun anadirSubtitulo(f: File) {
-        subOriginal = f
+        val cues = Subs.leerCues(f)
+        if (cues.isEmpty()) {
+            Toast.makeText(this, "No se pudo leer ese archivo de subtítulos", Toast.LENGTH_LONG).show()
+            return
+        }
+        cuesExt = cues
+        cuesSync = cues.map { it.ini }
+        cueObjetivo = -1L
         desfaseSubsMs = 0L
-        aplicarSubExterno()
-        Toast.makeText(this, "Subtítulos cargados", Toast.LENGTH_SHORT).show()
-    }
-
-    /**
-     * Genera el subtítulo externo con el desfase actual (siempre en UTF-8, como libVLC) y lo reabre. Los ASS/SSA con
-     * estilos propios se cargan tal cual: se ven con su formato pero no admiten desfase.
-     */
-    private fun aplicarSubExterno() {
-        val orig = subOriginal ?: return
-        var archivo = orig
-        var mime = when (orig.name.substringAfterLast('.', "").lowercase()) {
-            "vtt" -> MimeTypes.TEXT_VTT
-            "ass", "ssa" -> MimeTypes.TEXT_SSA
-            "ttml", "xml", "dfxp" -> MimeTypes.APPLICATION_TTML
-            else -> MimeTypes.APPLICATION_SUBRIP
-        }
-        val listo = try { Subs.preparar(orig, desfaseSubsMs, true) } catch (e: Throwable) { null }
-        if (listo != null) {
-            val dir = File(cacheDir, "subs")
-            dir.mkdirs()
-            archivo = File(dir, "exo_" + System.currentTimeMillis() + ".vtt")
-            archivo.writeBytes(listo.bytes)
-            mime = MimeTypes.TEXT_VTT
-        } else if (desfaseSubsMs != 0L) {
-            Toast.makeText(this, "Este formato (ASS/SSA con estilos) no admite desfase", Toast.LENGTH_LONG).show()
-        }
-        subsExternos.clear()
-        subsExternos.add(
-            MediaItem.SubtitleConfiguration.Builder(Uri.fromFile(archivo))
-                .setMimeType(mime)
-                .setLanguage(aj.subIdioma.trim().ifBlank { null })
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build()
-        )
-        reabrirConSubs()
-    }
-
-    /** Reabre el vídeo donde iba con la lista actual de subtítulos externos (pista externa activada). */
-    private fun reabrirConSubs() {
-        val p = jugador ?: return
-        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .build()
-        val pos = p.currentPosition
-        p.setMediaItem(construirItem(), pos)
-        p.prepare()
-        p.play()
+        textoSubExt = null
+        desactivarTextoMedia3() // no se ven a la vez el subtítulo incrustado y el cargado
+        actualizarSubExterno()
+        Toast.makeText(this, "Subtítulos cargados (" + cues.size + " líneas)", Toast.LENGTH_SHORT).show()
     }
 
     private fun buscarSubsOnline() {
@@ -690,10 +843,13 @@ class ExoActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        h.removeCallbacks(tickSubs)
+        h.post(tickSubs)
         if (estabaReproduciendo) jugador?.play()
     }
 
     override fun onStop() {
+        h.removeCallbacks(tickSubs)
         estabaReproduciendo = jugador?.isPlaying == true
         jugador?.pause()
         guardarPos()
@@ -701,7 +857,7 @@ class ExoActivity : Activity() {
     }
 
     override fun onDestroy() {
-        h.removeCallbacks(reaplicarSub)
+        h.removeCallbacks(tickSubs)
         guardarPos()
         try { vista.player = null } catch (e: Throwable) { /* nada */ }
         jugador?.release()
