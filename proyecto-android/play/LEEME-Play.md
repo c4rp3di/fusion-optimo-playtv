@@ -490,3 +490,10 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 
 - `org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1` (Maven Central; licencia GPLv3). `DefaultRenderersFactory` en modo `EXTENSION_RENDERER_MODE_ON`: DTS, TrueHD, AC3/EAC3… por FFmpeg solo si el decodificador del equipo no puede.
 - Si tampoco así hay audio, `ExoActivity` sigue ofreciendo libVLC. «Información del vídeo» indica si FFmpeg está disponible.
+
+### Controles y subtítulos en Media3 (1.99.9)
+
+- Controles visibles al empezar; botón CC (`show_subtitle_button`) para las pistas de subtítulos del archivo y engranaje para audio/velocidad.
+- Subtítulos del archivo en el idioma preferido activados solos (ajuste «subtítulos automáticos»).
+- Opciones: mantener OK (o MENÚ/INFO) → cargar archivo de subtítulos (srt, vtt, ass, ttml), buscar en OpenSubtitles, libVLC, superficie, información. Al añadir un subtítulo se reabre el vídeo en el mismo punto.
+- Pendiente: desfase/estilo de subtítulos y la cola.
