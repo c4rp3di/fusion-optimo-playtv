@@ -12,7 +12,7 @@ android {
         // Optimo Play (libtorrent4j) exige Android 9 (API 28) o superior.
         minSdk 28
         targetSdk 34
-        versionCode 208
+        versionCode 209
         versionName '1.99.2-tv2'
 
         // Solo moviles/cajas reales (arm64 y arm de 32 bits): recorta el peso de libVLC, libtorrent4j y Tor.
@@ -56,6 +56,8 @@ android {
     }
     kotlinOptions {
         jvmTarget = '17'
+        // Respaldo: la libreria estandar 2.2.10 que arrastra Tor no debe frenar al compilador 1.9.24.
+        freeCompilerArgs += ['-Xskip-metadata-version-check']
     }
 }
 
