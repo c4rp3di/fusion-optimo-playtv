@@ -1,0 +1,30 @@
+plugins {
+    id 'com.android.library'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// OptimoTor como modulo de Optimo TV: Tor corre dentro de la propia app (sin instalar nada aparte ni compartir firma).
+android {
+    namespace 'com.optimo.tor'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+        // tor-android 0.4.9 se publico con Kotlin 2.2 (kotlin-stdlib 2.2.10) y Optimo compila con Kotlin 1.9.24:
+        // sin esto el compilador se niega a leerla («incompatible version of Kotlin»). Solo afecta a este modulo.
+        freeCompilerArgs += ['-Xskip-metadata-version-check']
+    }
+}
+
+dependencies {
+    // Ya incluye jtorctl (net.freehaven.tor.control): NO añadirlo aparte (clases duplicadas).
+    implementation 'info.guardianproject:tor-android:0.4.9.18.1'
+}
