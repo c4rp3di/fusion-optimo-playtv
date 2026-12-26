@@ -32,6 +32,7 @@ class AjustesActivity : Activity() {
     private lateinit var grupoOrient: RadioGroup
     private lateinit var grupoMotor: RadioGroup
     private lateinit var cTextura: CheckBox
+    private lateinit var cTorrentsExo: CheckBox
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -101,9 +102,13 @@ class AjustesActivity : Activity() {
         cTextura.text = "Media3: pintar en TextureView (solo si la imagen sale en negro)"
         cTextura.isChecked = aj.exoTextura
         col.addView(cTextura)
+        cTorrentsExo = CheckBox(this)
+        cTorrentsExo.text = "Torrents y magnets también con Media3 (si falla, se sigue con libVLC)"
+        cTorrentsExo.isChecked = aj.torrentsMedia3
+        col.addView(cTorrentsExo)
         val notaMotor = TextView(this)
         notaMotor.text = "Media3 usa el decodificador del equipo directamente. Si no puede con un vídeo o su audio, se abre solo con libVLC. " +
-            "Torrents, Mega, listas de canales, directos, AVI y música siguen en libVLC. En Media3 el botón MENÚ del mando abre sus opciones."
+            "Mega, listas de canales, directos, AVI y música siguen en libVLC. En Media3 el botón MENÚ del mando abre sus opciones."
         notaMotor.textSize = 12f
         notaMotor.alpha = 0.7f
         col.addView(notaMotor)
@@ -216,6 +221,7 @@ class AjustesActivity : Activity() {
         val motor = grupoMotor.indexOfChild(grupoMotor.findViewById<View>(grupoMotor.checkedRadioButtonId))
         if (motor >= 0) aj.motorVideo = motor
         aj.exoTextura = cTextura.isChecked
+        aj.torrentsMedia3 = cTorrentsExo.isChecked
         val elegido = grupoOrient.indexOfChild(grupoOrient.findViewById<View>(grupoOrient.checkedRadioButtonId))
         if (elegido >= 0) aj.orientacion = elegido
         super.onPause()
