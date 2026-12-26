@@ -485,3 +485,8 @@ Partiendo del arreglo de la 0.10.3 (HLS bajo demanda empezaba por los 2 últimos
 - El servicio sigue gestionando el torrent (descarga + `ServidorFlujo` en 127.0.0.1). Cuando el archivo está listo, `PlaybackService.pedidoMedia3` lo recoge `PlayerActivity` (`delegarTorrentAExo`) y abre `ExoActivity` con extras `torrent` y `clave_pos`; `PlayerActivity` se cierra sin parar el servicio.
 - `ExoActivity` se une al servicio: al salir (no al girar ni al pasar a libVLC) llama a `detener()` / `soloDescarga()`.
 - Si Media3 falla: `PlayerActivity` con `continuar_torrent_vlc` → `PlaybackService.continuarTorrentConVlc()` (mismo flujo, sin reabrir el torrent).
+
+### Audio por software en Media3 (1.99.8)
+
+- `org.jellyfin.media3:media3-ffmpeg-decoder:1.3.1+1` (Maven Central; licencia GPLv3). `DefaultRenderersFactory` en modo `EXTENSION_RENDERER_MODE_ON`: DTS, TrueHD, AC3/EAC3… por FFmpeg solo si el decodificador del equipo no puede.
+- Si tampoco así hay audio, `ExoActivity` sigue ofreciendo libVLC. «Información del vídeo» indica si FFmpeg está disponible.
