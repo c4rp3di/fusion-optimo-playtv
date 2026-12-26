@@ -30,6 +30,8 @@ class AjustesActivity : Activity() {
     private lateinit var cSinSubsCanales: CheckBox
     private lateinit var cGestor: CheckBox
     private lateinit var grupoOrient: RadioGroup
+    private lateinit var grupoMotor: RadioGroup
+    private lateinit var cTextura: CheckBox
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -80,6 +82,31 @@ class AjustesActivity : Activity() {
         cSinSubsCanales.text = "Quitar por completo los subtítulos incluidos en los canales (solo si aun así algún canal se queda parado)"
         cSinSubsCanales.isChecked = aj.sinSubsCanales
         col.addView(cSinSubsCanales)
+
+        titulo("Motor de vídeo")
+        grupoMotor = RadioGroup(this)
+        val nombresMotor = listOf(
+            "Media3/ExoPlayer para archivos y enlaces directos; libVLC para el resto (recomendado en cajas Android TV)",
+            "Siempre libVLC"
+        )
+        for ((i, n) in nombresMotor.withIndex()) {
+            val rb = RadioButton(this)
+            rb.id = View.generateViewId()
+            rb.text = n
+            rb.isChecked = i == aj.motorVideo
+            grupoMotor.addView(rb)
+        }
+        col.addView(grupoMotor)
+        cTextura = CheckBox(this)
+        cTextura.text = "Media3: pintar en TextureView (solo si la imagen sale en negro)"
+        cTextura.isChecked = aj.exoTextura
+        col.addView(cTextura)
+        val notaMotor = TextView(this)
+        notaMotor.text = "Media3 usa el decodificador del equipo directamente. Si no puede con un vídeo o su audio, se abre solo con libVLC. " +
+            "Torrents, Mega, listas de canales, directos, AVI y música siguen en libVLC. En Media3 el botón MENÚ del mando abre sus opciones."
+        notaMotor.textSize = 12f
+        notaMotor.alpha = 0.7f
+        col.addView(notaMotor)
 
         titulo("Orientación del reproductor")
         grupoOrient = RadioGroup(this)
@@ -164,7 +191,7 @@ class AjustesActivity : Activity() {
             // Sin datos de versión.
         }
         acerca.text = "Optimo Play\nVersión " + ver + " (compilación " + cod + ")\n" + packageName +
-            "\nMotor: libVLC 3.6.0 · Torrents: libtorrent4j 2.1.0"
+            "\nMotores: Media3 1.3.1 · libVLC 3.6.0 · Torrents: libtorrent4j 2.1.0"
         acerca.textSize = 14f
         acerca.setTextIsSelectable(true)
         col.addView(acerca)
@@ -186,6 +213,9 @@ class AjustesActivity : Activity() {
         aj.colaAuto = cColaAuto.isChecked
         aj.sinSubsCanales = cSinSubsCanales.isChecked
         aj.usarGestor = cGestor.isChecked
+        val motor = grupoMotor.indexOfChild(grupoMotor.findViewById<View>(grupoMotor.checkedRadioButtonId))
+        if (motor >= 0) aj.motorVideo = motor
+        aj.exoTextura = cTextura.isChecked
         val elegido = grupoOrient.indexOfChild(grupoOrient.findViewById<View>(grupoOrient.checkedRadioButtonId))
         if (elegido >= 0) aj.orientacion = elegido
         super.onPause()
