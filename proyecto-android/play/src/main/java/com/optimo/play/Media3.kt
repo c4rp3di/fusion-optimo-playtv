@@ -19,6 +19,12 @@ object MotorMedia3 {
     /** Extra que obliga a usar Media3 aunque el ajuste diga libVLC (opción del menú ⋮ del reproductor libVLC). */
     const val EXTRA_FORZAR_MEDIA3 = "forzar_media3"
 
+    /** Extra de PlayerActivity: ExoActivity no pudo con un torrent y pide seguir con libVLC (sin reabrir el torrent). */
+    const val EXTRA_CONTINUAR_TORRENT_VLC = "continuar_torrent_vlc"
+
+    /** ¿Media3 admite un archivo con este nombre (por su extensión)? Para los archivos de un torrent. */
+    fun admiteNombre(nombre: String): Boolean = extension(nombre) in EXT_VIDEO
+
     private val EXT_VIDEO = setOf("mp4", "m4v", "mkv", "webm", "mov", "3gp")
 
     private fun extension(nombre: String): String =
