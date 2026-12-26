@@ -266,6 +266,8 @@ class PlaybackService : Service() {
 
     /** Empieza a reproducir una fuente nueva (URL, archivo, magnet o .torrent). */
     fun abrir(f: Fuente) {
+        pedidoMedia3 = null
+        torrentSinMedia3 = false
         sinSubsTemporal = false
         compatTemporal = false
         swAuto = false
@@ -1406,9 +1408,43 @@ class PlaybackService : Service() {
             ajustes.registrar(claveRep, a.nombre)
             posReanudar = ajustes.posicion(claveRep)
             subsExternas.clear(); reiniciarSubsDirecto()
+            ultimaUrlTorrent = url
+            if (ajustes.motorVideo == 0 && ajustes.torrentsMedia3 && !torrentSinMedia3 && emisor == null &&
+                MotorMedia3.admiteNombre(a.nombre)
+            ) {
+                // Media3 lee el flujo local (el servicio sigue descargando); PlayerActivity lo recoge y abre ExoActivity.
+                destruirReproductor()
+                pedidoMedia3 = PedidoMedia3(url, a.nombre, claveRep)
+                return@post
+            }
             crearReproductor()
             reproducir(url, f)
         }
+    }
+
+    /** Lo que ExoActivity necesita para reproducir el archivo de un torrent que gestiona este servicio. */
+    class PedidoMedia3(val url: String, val titulo: String, val clave: String)
+
+    @Volatile var pedidoMedia3: PedidoMedia3? = null
+    @Volatile private var torrentSinMedia3 = false
+    @Volatile private var ultimaUrlTorrent: String? = null
+
+    /** PlayerActivity recoge el pedido (una sola vez) y abre ExoActivity. */
+    fun tomarPedidoMedia3(): PedidoMedia3? {
+        val p = pedidoMedia3
+        pedidoMedia3 = null
+        return p
+    }
+
+    /** Media3 no pudo con el torrent: se sigue con libVLC sobre el mismo flujo, sin reabrir ni volver a descargar. */
+    fun continuarTorrentConVlc() {
+        val url = ultimaUrlTorrent ?: return
+        val f = fuente ?: return
+        torrentSinMedia3 = true
+        pedidoMedia3 = null
+        posReanudar = ajustes.posicion(claveRep)
+        crearReproductor()
+        reproducir(url, f)
     }
 
     private fun copiarTorrent(uri: String): File {
