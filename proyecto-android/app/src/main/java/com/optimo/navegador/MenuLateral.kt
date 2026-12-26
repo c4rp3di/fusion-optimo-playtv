@@ -138,6 +138,7 @@ class MenuLateral(
         const val RAIZ = "raiz"
         const val PAGINA = "pagina"
         const val MULTIMEDIA = "multimedia"
+        const val PLAY = "optimo_play"
         const val GENERAL = "general"
         const val CONSERVAR = "conservar"
         const val HTMLLOCAL = "html_local"
@@ -157,6 +158,9 @@ class MenuLateral(
                 true
             } else if (pagina == HTMLLOCAL || pagina == APPS_INST) {
                 ir(GENERAL)
+                true
+            } else if (pagina == PLAY) {
+                ir(MULTIMEDIA)
                 true
             } else if (pagina != RAIZ) {
                 ir(RAIZ)
@@ -191,6 +195,7 @@ class MenuLateral(
         when (pagina) {
             PAGINA -> pintarPagina()
             MULTIMEDIA -> pintarMultimedia()
+            PLAY -> pintarPlay()
             GENERAL -> pintarGeneral()
             CONSERVAR -> pintarConservar()
             HTMLLOCAL -> pintarHtmlLocal()
@@ -557,9 +562,44 @@ class MenuLateral(
 
     private fun pintarMultimedia() {
         sub("Multimedia")
+        hoja.fila(
+            "Optimo Play", "Reproductor de vídeo, audio, torrents, Mega y listas IPTV",
+            if (com.optimo.play.PlaybackService.activo != null) "Sonando" else null, icono = "▶"
+        ) { ir(PLAY) }
         hoja.fila("Enlaces multimedia, magnets y Mega", "Qué hacer con vídeos, audio y torrents", icono = "🔗") { hacer(AccionMenu.MEDIA) }
         hoja.fila("Reproducción en segundo plano", "Seguir oyendo con la pantalla apagada", icono = "🎧") { hacer(AccionMenu.SEGUNDO_PLANO) }
         hoja.fila("Lectura y voz", "Voz del modo lectura y aspecto de la vista", icono = "📖") { hacer(AccionMenu.LECTURA_VOZ) }
+    }
+
+    // ---------------------------------------------------------------- Optimo Play (reproductor integrado)
+
+    /** Abre una pantalla de Optimo Play dentro de esta misma app: «atrás» vuelve a Optimo. */
+    private fun abrirPlay(destino: Class<*>, desdeOptimo: Boolean = false) {
+        hoja.cerrar()
+        try {
+            val i = android.content.Intent(act, destino)
+            if (desdeOptimo) i.putExtra("desde_optimo", true).addFlags(android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            act.startActivity(i)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun pintarPlay() {
+        hoja.barraTitulo("Optimo Play", { ir(MULTIMEDIA) }, { hoja.cerrar() })
+        val sonando = com.optimo.play.PlaybackService.activo
+        if (sonando != null) {
+            val t = sonando.titulo.takeIf { it.isNotBlank() } ?: "Reproductor"
+            hoja.fila("Volver al reproductor", t, icono = "▶") { abrirPlay(com.optimo.play.PlayerActivity::class.java, true) }
+            hoja.fila("Parar la reproducción", "Cierra el reproductor y libera la red", icono = "⏹") {
+                try { sonando.detener() } catch (e: Exception) { }
+                repintar()
+            }
+        }
+        hoja.fila("Abrir Optimo Play", "Abrir un archivo, pegar un enlace, magnet o Mega", icono = "🏠") { abrirPlay(com.optimo.play.MainActivity::class.java) }
+        hoja.fila("Listas", "Canales y listas IPTV guardadas", icono = "📋") { abrirPlay(com.optimo.play.ListasActivity::class.java) }
+        hoja.fila("Carpetas", "Vídeos y música de la caja", icono = "📁") { abrirPlay(com.optimo.play.CarpetasActivity::class.java) }
+        hoja.fila("Descargas", "Torrents y archivos de Mega", icono = "⬇") { abrirPlay(com.optimo.play.DescargasActivity::class.java) }
+        hoja.fila("Ajustes del reproductor", "Calidad, decodificación, subtítulos, segundo plano", icono = "⚙") { abrirPlay(com.optimo.play.AjustesActivity::class.java) }
     }
 
     // ---------------------------------------------------------------- general
