@@ -180,6 +180,11 @@ class PlayerActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         aj = Ajustes(this)
+        // Archivos y enlaces directos de vídeo: Media3/ExoPlayer (si el ajuste lo permite). Lo demás sigue en libVLC.
+        if (derivarAMedia3(intent)) {
+            finish()
+            return
+        }
         aplicarOrientacion()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 28) {
@@ -206,6 +211,11 @@ class PlayerActivity : Activity() {
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
         setIntent(i)
+        if (derivarAMedia3(i)) {
+            svc?.detener()
+            finish()
+            return
+        }
         val pc = ColaIntent.tomar(i)
         if (pc != null) {
             val s = svc
@@ -215,6 +225,37 @@ class PlayerActivity : Activity() {
         val p = fuenteDesde(i) ?: return
         val s = svc
         if (s == null) pendiente = p else abrirConfirmando(s, p)
+    }
+
+    /** Si esta fuente la reproduce Media3, abre ExoActivity y devuelve true (quien llama debe cerrar esta actividad). */
+    private fun derivarAMedia3(i: Intent?): Boolean {
+        if (i == null || i.getBooleanExtra(MotorMedia3.EXTRA_FORZAR_VLC, false)) return false
+        if (ColaIntent.tomar(i) != null) return false
+        val f = fuenteDesde(i) ?: return false
+        if (!MotorMedia3.puede(this, f, i.getBooleanExtra(MotorMedia3.EXTRA_FORZAR_MEDIA3, false))) return false
+        return try {
+            startActivity(MotorMedia3.intent(this, f))
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Menú ⋮: pasa el vídeo actual a Media3 (si es un archivo o enlace directo que pueda reproducir). */
+    private fun abrirConMedia3() {
+        val s = svc
+        val f = s?.fuente
+        if (s == null || f == null || !MotorMedia3.puede(this, f, true)) {
+            aviso("Media3 solo reproduce archivos y enlaces directos de vídeo")
+            return
+        }
+        s.detener()
+        try {
+            startActivity(MotorMedia3.intent(this, f))
+            finish()
+        } catch (e: Exception) {
+            aviso("No se pudo abrir con Media3")
+        }
     }
 
     /** Empieza una cola de archivos locales; si hay archivos de un torrent guardándose, pregunta antes de cancelarlos. */
@@ -2077,6 +2118,7 @@ class PlayerActivity : Activity() {
         // «Enviar a la tele» (DLNA) no se ofrece en Optimo TV: la app ya se ve en la propia tele.
         etiquetas.add("Velocidad"); acciones.add { menuVelocidad() }
         etiquetas.add("Decodificación de vídeo"); acciones.add { menuDecodificacion() }
+        etiquetas.add("Abrir con Media3 (ExoPlayer)"); acciones.add { abrirConMedia3() }
         if (s.hayCanales || (s.urlReproduccion ?: "").contains("m3u8", true)) {
             etiquetas.add("Calidad del vídeo (canales)"); acciones.add { menuCalidad() }
             etiquetas.add("Registro del canal"); acciones.add { Informacion.registro(this) }
