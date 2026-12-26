@@ -107,7 +107,7 @@ class AjustesActivity : Activity() {
         cTorrentsExo.isChecked = aj.torrentsMedia3
         col.addView(cTorrentsExo)
         val notaMotor = TextView(this)
-        notaMotor.text = "Media3 usa el decodificador del equipo directamente. Si no puede con un vídeo o su audio, se abre solo con libVLC. " +
+        notaMotor.text = "Media3 usa el decodificador del equipo directamente (y FFmpeg por software para el audio que el equipo no soporte, como DTS o TrueHD). Si no puede con un vídeo o su audio, se abre solo con libVLC. " +
             "Mega, listas de canales, directos, AVI y música siguen en libVLC. En Media3 el botón MENÚ del mando abre sus opciones."
         notaMotor.textSize = 12f
         notaMotor.alpha = 0.7f
@@ -196,7 +196,7 @@ class AjustesActivity : Activity() {
             // Sin datos de versión.
         }
         acerca.text = "Optimo Play\nVersión " + ver + " (compilación " + cod + ")\n" + packageName +
-            "\nMotores: Media3 1.3.1 · libVLC 3.6.0 · Torrents: libtorrent4j 2.1.0"
+            "\nMotores: Media3 1.3.1 + FFmpeg audio · libVLC 3.6.0 · Torrents: libtorrent4j 2.1.0"
         acerca.textSize = 14f
         acerca.setTextIsSelectable(true)
         col.addView(acerca)
